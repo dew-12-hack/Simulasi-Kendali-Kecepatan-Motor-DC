@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Kendali Motor DC - SCADA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Custom Scrollbar for a cleaner industrial look */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        .neon-border { border: 1px solid rgba(56, 189, 248, 0.3); box-shadow: 0 0 10px rgba(56, 189, 248, 0.1); }
+        .neon-text { text-shadow: 0 0 5px rgba(56, 189, 248, 0.5); }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-300 font-sans min-h-screen p-4 md:p-6 flex flex-col">
+
+    <header class="flex justify-between items-center bg-slate-800 p-4 rounded-xl mb-6 neon-border">
+        <div>
+            <h1 class="text-2xl font-bold text-cyan-400 neon-text">Dashboard Kendali Kecepatan Motor DC</h1>
+            <p class="text-sm text-slate-400">Simulasi PID & Analisis Transien Real-time</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="text-sm font-semibold">STATUS:</span>
+            <span id="statusBadge" class="px-3 py-1 rounded-full bg-red-900 text-red-300 border border-red-500 font-bold tracking-wider text-xs">PAUSED</span>
+        </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 flex-1">
+        
+        <div class="lg:col-span-1 bg-slate-800 p-5 rounded-xl flex flex-col gap-5 neon-border h-fit">
+            <h2 class="text-lg font-semibold text-white border-b border-slate-600 pb-2">Panel Kontrol PID</h2>
+            
+            <div>
+                <div class="flex justify-between mb-1">
+                    <label class="text-sm font-medium text-cyan-300">Setpoint (Target RPM)</label>
+                    <span id="spValue" class="text-sm font-bold text-white">1000</span>
+                </div>
+                <input type="range" id="spSlider" min="0" max="2000" value="1000" class="w-full accent-cyan-500">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <label class="text-sm font-medium text-purple-400">Kp (Proportional)</label>
+                    <span id="kpValue" class="text-sm font-bold text-white">1.5</span>
+                </div>
+                <input type="range" id="kpSlider" min="0" max="10" step="0.1" value="1.5" class="w-full accent-purple-500">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <label class="text-sm font-medium text-purple-400">Ki (Integral)</label>
+                    <span id="kiValue" class="text-sm font-bold text-white">0.5</span>
+                </div>
+                <input type="range" id="kiSlider" min="0" max="5" step="0.01" value="0.5" class="w-full accent-purple-500">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <label class="text-sm font-medium text-purple-400">Kd (Derivative)</label>
+                    <span id="kdValue" class="text-sm font-bold text-white">0.05</span>
+                </div>
+                <input type="range" id="kdSlider" min="0" max="1" step="0.01" value="0.05" class="w-full accent-purple-500">
+            </div>
+
+            <div class="flex flex-col gap-3 mt-4">
+                <button id="btnToggle" class="w-full py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded shadow transition-colors">
+                    Mulai Simulasi
+                </button>
+                <button id="btnDisturbance" class="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded shadow transition-colors disabled:opacity-50" disabled>
+                    Beri Gangguan Beban
+                </button>
+                <button id="btnReset" class="w-full py-2 bg-slate-700 hover:bg-slate-600 text-white font-bold rounded shadow transition-colors">
+                    Reset Grafik
+                </button>
+            </div>
+        </div>
+
+        <div class="lg:col-span-3 flex flex-col gap-6">
+            
+            <div class="bg-slate-800 p-5 rounded-xl neon-border flex-1 relative min-h-[400px]">
+                <h2 class="text-lg font-semibold text-white mb-2">Monitoring Real-time (RPM vs Waktu)</h2>
+                <div id="chartOverlay" class="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/70 rounded-xl">
+                    <p class="text-xl font-bold text-slate-400">Simulasi Dihentikan</p>
+                </div>
+                <canvas id="motorChart" class="w-full h-full"></canvas>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-col justify-center items-center">
+                    <span class="text-slate-400 text-xs font-bold uppercase tracking-wide">Rise Time (10%-90%)</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="valRiseTime" class="text-2xl font-bold text-white">--</span>
+                        <span class="text-sm text-slate-400">detik</span>
+                    </div>
+                </div>
+                
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-col justify-center items-center">
+                    <span class="text-slate-400 text-xs font-bold uppercase tracking-wide">Settling Time (±2%)</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="valSettling" class="text-2xl font-bold text-white">--</span>
+                        <span class="text-sm text-slate-400">detik</span>
+                    </div>
+                </div>
+
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-col justify-center items-center">
+                    <span class="text-slate-400 text-xs font-bold uppercase tracking-wide">Peak Overshoot</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="valOvershoot" class="text-2xl font-bold text-white">--</span>
+                        <span class="text-sm text-slate-400">%</span>
+                    </div>
+                </div>
+
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-col justify-center items-center">
+                    <span class="text-slate-400 text-xs font-bold uppercase tracking-wide">Steady-State Error</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="valSSE" class="text-2xl font-bold text-white">--</span>
+                        <span class="text-sm text-slate-400">RPM</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // === KONFIGURASI SIMULASI ===
+        const DT = 0.05; // Delta Time: 50ms per tick
+        const MAX_DATA_POINTS = 100; // Sekitar 5 detik data di chart
+        let simulationInterval;
+        let isRunning = false;
+        let time = 0;
+
+        // === VARIABEL MOTOR DC ===
+        // Menggunakan Model Orde-1: d(w)/dt = (K * V - w) / Tau
+        const TAU = 0.4; // Konstanta waktu mekanis motor (detik)
+        const MOTOR_GAIN = 2000 / 255; // Gain sistem (Maks 2000 RPM / Maks 255 PWM)
+        let actualRPM = 0;
+
+        // === VARIABEL PID ===
+        let setpoint = 1000;
+        let Kp = 1.5, Ki = 0.5, Kd = 0.05;
+        let integral = 0, prevError = 0;
+        const MAX_PWM = 255;
+        const MIN_PWM = 0;
+
+        // === VARIABEL GANGGUAN (DISTURBANCE) ===
+        let disturbanceActive = false;
+        let disturbanceTimer = 0;
+        const DISTURBANCE_LOAD = 300; // Pengurangan mendadak setara 300 RPM
+
+        // === VARIABEL ANALISIS TRANSIEN ===
+        let stepStartRPM = 0;
+        let stepStartTime = 0;
+        let peakRPM = 0;
+        let t10 = null, t90 = null;
+        let riseTime = null;
+        let settlingTime = null;
+        let timeInBand = 0;
+        let isSettled = false;
+
+        // === DOM ELEMENTS ===
+        const spSlider = document.getElementById('spSlider'), spValue = document.getElementById('spValue');
+        const kpSlider = document.getElementById('kpSlider'), kpValue = document.getElementById('kpValue');
+        const kiSlider = document.getElementById('kiSlider'), kiValue = document.getElementById('kiValue');
+        const kdSlider = document.getElementById('kdSlider'), kdValue = document.getElementById('kdValue');
+        const btnToggle = document.getElementById('btnToggle'), btnDisturbance = document.getElementById('btnDisturbance'), btnReset = document.getElementById('btnReset');
+        const statusBadge = document.getElementById('statusBadge'), chartOverlay = document.getElementById('chartOverlay');
+        
+        // Transient DOM
+        const elRiseTime = document.getElementById('valRiseTime');
+        const elSettling = document.getElementById('valSettling');
+        const elOvershoot = document.getElementById('valOvershoot');
+        const elSSE = document.getElementById('valSSE');
+
+        // === EVENT LISTENERS UI ===
+        function syncUI() {
+            let oldSetpoint = setpoint;
+            setpoint = parseFloat(spSlider.value);
+            Kp = parseFloat(kpSlider.value);
+            Ki = parseFloat(kiSlider.value);
+            Kd = parseFloat(kdSlider.value);
+
+            spValue.innerText = setpoint;
+            kpValue.innerText = Kp;
+            kiValue.innerText = Ki;
+            kdValue.innerText = Kd;
+
+            // Jika setpoint diubah oleh user, reset parameter transien untuk analisis ulang
+            if(Math.abs(oldSetpoint - setpoint) > 5) {
+                resetTransientAnalysis();
+            }
+        }
+
+        spSlider.addEventListener('input', syncUI);
+        kpSlider.addEventListener('input', syncUI);
+        kiSlider.addEventListener('input', syncUI);
+        kdSlider.addEventListener('input', syncUI);
+
+        btnToggle.addEventListener('click', () => {
+            isRunning = !isRunning;
+            if(isRunning) {
+                btnToggle.innerText = "Jeda Simulasi";
+                btnToggle.classList.replace('bg-cyan-600', 'bg-red-600');
+                btnToggle.classList.replace('hover:bg-cyan-500', 'hover:bg-red-500');
+                statusBadge.innerText = "RUNNING";
+                statusBadge.classList.replace('bg-red-900', 'bg-emerald-900');
+                statusBadge.classList.replace('text-red-300', 'text-emerald-300');
+                statusBadge.classList.replace('border-red-500', 'border-emerald-500');
+                btnDisturbance.disabled = false;
+                chartOverlay.classList.add('hidden');
+                simulationInterval = setInterval(simulationLoop, DT * 1000);
+            } else {
+                btnToggle.innerText = "Mulai Simulasi";
+                btnToggle.classList.replace('bg-red-600', 'bg-cyan-600');
+                btnToggle.classList.replace('hover:bg-red-500', 'hover:bg-cyan-500');
+                statusBadge.innerText = "PAUSED";
+                statusBadge.classList.replace('bg-emerald-900', 'bg-red-900');
+                statusBadge.classList.replace('text-emerald-300', 'text-red-300');
+                statusBadge.classList.replace('border-emerald-500', 'border-red-500');
+                btnDisturbance.disabled = true;
+                chartOverlay.classList.remove('hidden');
+                clearInterval(simulationInterval);
+            }
+        });
+
+        btnDisturbance.addEventListener('click', () => {
+            if(!isRunning) return;
+            disturbanceActive = true;
+            disturbanceTimer = 1.0; // Aktif selama 1 detik
+            resetTransientAnalysis(); // Reset analisis saat diberi gangguan
+        });
+
+        btnReset.addEventListener('click', () => {
+            time = 0;
+            actualRPM = 0;
+            integral = 0;
+            prevError = 0;
+            chartData.labels = [];
+            chartData.datasets[0].data = [];
+            chartData.datasets[1].data = [];
+            motorChart.update();
+            resetTransientAnalysis();
+            updateTransientUI();
+        });
+
+        // === INISIALISASI CHART.JS ===
+        const ctx = document.getElementById('motorChart').getContext('2d');
+        const chartData = {
+            labels: [],
+            datasets: [
+                {
+                    label: 'Setpoint (Target)',
+                    borderColor: '#38bdf8', // Tailwind cyan-400
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    data: [],
+                    pointRadius: 0,
+                    tension: 0.1
+                },
+                {
+                    label: 'Aktual RPM',
+                    borderColor: '#4ade80', // Tailwind green-400
+                    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+                    borderWidth: 3,
+                    data: [],
+                    pointRadius: 0,
+                    fill: true,
+                    tension: 0.3
+                }
+            ]
+        };
+
+        const motorChart = new Chart(ctx, {
+            type: 'line',
+            data: chartData,
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false, // Matikan animasi bawaan untuk performa real-time
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(71, 85, 105, 0.3)' },
+                        ticks: { color: '#94a3b8' },
+                        title: { display: true, text: 'Waktu (s)', color: '#cbd5e1' }
+                    },
+                    y: {
+                        min: 0,
+                        max: 2200,
+                        grid: { color: 'rgba(71, 85, 105, 0.3)' },
+                        ticks: { color: '#94a3b8' },
+                        title: { display: true, text: 'Kecepatan (RPM)', color: '#cbd5e1' }
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: '#f1f5f9' } }
+                }
+            }
+        });
+
+        // === LOGIKA MATEMATIKA & SIMULASI ===
+        
+        function resetTransientAnalysis() {
+            stepStartRPM = actualRPM;
+            stepStartTime = time;
+            peakRPM = actualRPM;
+            t10 = null; t90 = null;
+            riseTime = null; settlingTime = null;
+            timeInBand = 0;
+            isSettled = false;
+            
+            elRiseTime.innerText = "--";
+            elSettling.innerText = "--";
+            elOvershoot.innerText = "--";
+            elSSE.innerText = "--";
+        }
+
+        function calculateTransients(error) {
+            let elapsedTime = time - stepStartTime;
+            let targetDiff = setpoint - stepStartRPM;
+            
+            // Evaluasi hanya jika perubahan target cukup signifikan (>10 RPM)
+            if(Math.abs(targetDiff) < 10) return; 
+
+            // Hitung Peak Overshoot
+            if(setpoint > stepStartRPM) { // Step Naik
+                if(actualRPM > peakRPM) peakRPM = actualRPM;
+                let os = ((peakRPM - setpoint) / setpoint) * 100;
+                elOvershoot.innerText = os > 0 ? os.toFixed(2) : "0.00";
+            } else { // Step Turun (Undershoot diabaikan untuk visualisasi sederhana ini, overshoot relatif)
+                elOvershoot.innerText = "N/A";
+            }
+
+            // Hitung Rise Time (10% - 90%)
+            let currentProg = (actualRPM - stepStartRPM) / targetDiff;
+            if(t10 === null && currentProg >= 0.1) t10 = elapsedTime;
+            if(t90 === null && currentProg >= 0.9) t90 = elapsedTime;
+            
+            if(t10 !== null && t90 !== null && riseTime === null) {
+                riseTime = t90 - t10;
+                elRiseTime.innerText = riseTime.toFixed(2);
+            }
+
+            // Hitung Settling Time & Steady State Error (Band Error 2%)
+            let errorMargin = Math.abs(error / setpoint);
+            if(errorMargin <= 0.02) {
+                timeInBand += DT;
+                if(!isSettled && timeInBand >= 1.0) { // Harus stay dalam 2% selama 1 detik
+                    isSettled = true;
+                    settlingTime = elapsedTime - 1.0; // Kurangi buffer time
+                    elSettling.innerText = settlingTime.toFixed(2);
+                }
+            } else {
+                timeInBand = 0; // Reset jika keluar dari band
+            }
+
+            // Update Steady State Error konstan
+            elSSE.innerText = Math.abs(error).toFixed(1);
+        }
+
+        function simulationLoop() {
+            time += DT;
+
+            // 1. Hitung Error
+            let error = setpoint - actualRPM;
+
+            // 2. KENDALI PID (Proportional - Integral - Derivative)
+            integral += error * DT;
+            
+            // Anti-Windup Integral (Sangat penting agar integral tidak menumpuk saat PWM jenuh)
+            let maxIntegral = 255 / Ki; 
+            if(Ki !== 0) {
+                if(integral > maxIntegral) integral = maxIntegral;
+                if(integral < -maxIntegral) integral = -maxIntegral;
+            }
+
+            let derivative = (error - prevError) / DT;
+            let outputPWM = (Kp * error) + (Ki * integral) + (Kd * derivative);
+
+            // Batasi Output PWM sesuai spesifikasi hardware (0 - 255)
+            if(outputPWM > MAX_PWM) outputPWM = MAX_PWM;
+            if(outputPWM < MIN_PWM) outputPWM = MIN_PWM;
+
+            prevError = error;
+
+            // 3. MODEL MOTOR DC (Kalkulasi Respon Fisik)
+            let loadTorque = 0;
+            if (disturbanceActive) {
+                loadTorque = DISTURBANCE_LOAD;
+                disturbanceTimer -= DT;
+                if(disturbanceTimer <= 0) disturbanceActive = false;
+            }
+
+            // dRPM/dt = (K*PWM - RPM - Beban) / Tau
+            let dRPM = ((MOTOR_GAIN * outputPWM) - actualRPM - loadTorque) / TAU;
+            actualRPM += dRPM * DT;
+            
+            // RPM tidak bisa minus jika sekedar terbebani tanpa reverse PWM
+            if(actualRPM < 0) actualRPM = 0;
+
+            // 4. Update Chart.js Data
+            chartData.labels.push(time.toFixed(1));
+            chartData.datasets[0].data.push(setpoint);
+            chartData.datasets[1].data.push(actualRPM);
+
+            if(chartData.labels.length > MAX_DATA_POINTS) {
+                chartData.labels.shift();
+                chartData.datasets[0].data.shift();
+                chartData.datasets[1].data.shift();
+            }
+            motorChart.update();
+
+            // 5. Update Analisis Transien
+            calculateTransients(error);
+        }
+    </script>
+</body>
+</html>
